@@ -2,6 +2,13 @@
 
 Этот репозиторий содержит конфигурацию Caddy для проксирования HTTPS запросов на локальные сервисы разработки.
 
+**Особенности:**
+
+- 🐳 Всё работает в Docker — не нужно устанавливать Caddy или mkcert на хост
+- 🔐 Генерация SSL сертификатов через Docker контейнер
+- 🚀 Простое управление через Makefile
+- 🔒 Доверенные сертификаты без предупреждений браузера
+
 ## Быстрый старт
 
 ### Предварительные требования
@@ -15,21 +22,24 @@ docker compose version
 
 ### 1. Настройка HTTPS
 
-Для начала работы создайте SSL сертификат:
+Для начала работы создайте SSL сертификат через Docker:
 
 ```bash
-# Базовая настройка (создаст сертификат для id.level80.test)
+# Базовая настройка (создаст сертификат для id.level80.test и установит CA)
 make setup-https
 
 # Или создайте сертификат для любого домена
 make cert DOMAIN=mocourses.test
 make cert DOMAIN=mojournal.test
 make cert DOMAIN=id.sabionline.ru
+
+# После первого создания сертификата установите Root CA в систему (один раз)
+make install-ca
 ```
 
-### 2. Запуск прокси
+**Важно:** Root CA нужно установить только один раз, чтобы браузер доверял всем сертификатам.
 
-**Вариант 1: Docker (рекомендуется)**
+### 2. Запуск прокси
 
 ```bash
 make up     # Запустить Caddy в Docker
@@ -37,15 +47,11 @@ make logs   # Посмотреть логи
 make down   # Остановить
 ```
 
-**Вариант 2: Локально**
-
-```bash
-make dev-proxy  # Запустить Caddy локально
-```
-
-Caddy будет слушать порт 443 и проксировать запросы на локальные сервисы.
+Caddy будет слушать порты 443 (HTTPS) и 80 (HTTP) и проксировать запросы на локальные сервисы.
 
 ## Управление сертификатами
+
+Все сертификаты создаются через Docker контейнер с mkcert. Не нужно устанавливать ничего на хост-машину!
 
 ### Создание сертификата для конкретного домена
 
@@ -55,21 +61,19 @@ make cert DOMAIN=example.test
 
 Эта команда:
 
-- Установит mkcert (если еще не установлен)
-- Создаст SSL сертификат для указанного домена
+- Запустит Docker контейнер с mkcert
+- Создаст SSL сертификат для указанного домена в `./certs/`
 - Добавит домен в `/etc/hosts`
 
-### Создание wildcard сертификата
+### Установка Root CA (один раз)
+
+После создания первого сертификата установите Root CA в систему:
 
 ```bash
-make cert-wildcard DOMAIN=test
+make install-ca
 ```
 
-⚠️ **Важно:** Wildcard сертификат `*.test` покрывает только домены первого уровня:
-
-- ✅ `mocourses.test`
-- ✅ `mojournal.test`
-- ❌ `id.level80.test` (поддомен 2-го уровня — нужен отдельный сертификат)
+Это нужно сделать **один раз**, чтобы браузер доверял всем созданным сертификатам. После установки может потребоваться перезапуск браузера.
 
 ### Просмотр созданных сертификатов
 
@@ -87,25 +91,13 @@ make clean-certs
 
 ## Управление прокси
 
-### Docker (рекомендуется)
-
 ```bash
-make up          # Запустить Caddy
+make up          # Запустить Caddy в Docker
 make down        # Остановить Caddy
 make restart     # Перезапустить Caddy
 make logs        # Показать логи
 make status      # Статус контейнера
-```
-
-### Локальный запуск (без Docker)
-
-```bash
-make dev-proxy      # Запустить Caddy локально
-# Ctrl+C для остановки
-
-make stop-proxy     # Остановить из другого терминала
-make proxy-status   # Проверить статус
-make check-ports    # Проверка всех портов (3000, 5173, 443)
+make check-ports # Проверить какие порты заняты
 ```
 
 ## Структура файлов
@@ -115,13 +107,17 @@ make check-ports    # Проверка всех портов (3000, 5173, 443)
 ├── .gitignore                    # Игнорируемые файлы (Docker volumes)
 ├── Caddyfile                     # Конфигурация Caddy (монтируется в контейнер)
 ├── docker-compose.yml            # Docker Compose конфигурация
+├── Dockerfile.mkcert             # Docker образ для генерации сертификатов
 ├── Makefile                      # Команды для управления
 ├── README.md                     # Документация
+├── scripts/
+│   └── generate-cert.sh          # Скрипт генерации сертификатов (в контейнере)
 └── certs/                        # SSL сертификаты (монтируются в контейнер)
     ├── .gitignore                # Игнорирует *.pem и *.key
     ├── .gitkeep                  # Сохраняет папку в git
-    ├── id.level80.test.pem       # Сертификат (генерируется, не в git)
-    └── id.level80.test-key.pem   # Ключ (генерируется, не в git)
+    ├── rootCA.pem                # Root CA (извлекается из Docker, не в git)
+    ├── id.level80.test.pem       # Сертификат (генерируется в Docker, не в git)
+    └── id.level80.test-key.pem   # Ключ (генерируется в Docker, не в git)
 ```
 
 ## Примеры использования
@@ -163,7 +159,8 @@ make list-certs
 
 ```caddyfile
 mocourses.test {
-    tls ./certs/mocourses.test.pem ./certs/mocourses.test-key.pem
+    # Используйте /certs/ (абсолютный путь в контейнере)
+    tls /certs/mocourses.test.pem /certs/mocourses.test-key.pem
 
     # Для Docker используйте host.docker.internal
     reverse_proxy host.docker.internal:3001 {
@@ -188,64 +185,44 @@ make restart  # Для Docker
 # или Ctrl+C и снова make dev-proxy для локального запуска
 ```## Полезные команды
 
-### Управление
+### Управление Caddy
 
 ```bash
 make help              # Показать все доступные команды
-
-# Docker
 make up                # Запустить Caddy в Docker
 make down              # Остановить Caddy
 make restart           # Перезапустить Caddy
 make logs              # Показать логи
 make status            # Статус контейнера
-
-# Локальный запуск
-make dev-proxy         # Запустить Caddy локально
-make stop-proxy        # Остановить Caddy
-make proxy-status      # Проверить статус
-make check-ports       # Проверить все порты
+make check-ports       # Проверить какие порты заняты
 ```
 
-### Сертификаты
+### Управление сертификатами
 
 ```bash
-make setup-https       # Быстрая настройка для id.level80.test
-make cert DOMAIN=...   # Создать сертификат для домена
-make cert-wildcard DOMAIN=...  # Создать wildcard сертификат
+make setup-https       # Быстрая настройка для id.level80.test + установка CA
+make cert DOMAIN=...   # Создать сертификат для домена (через Docker)
+make install-ca        # Установить Root CA в систему (один раз)
 make list-certs        # Показать все сертификаты
 make clean-certs       # Удалить все сертификаты
 ````
 
 ## Требования
 
-### Для Docker (рекомендуется)
-
 - macOS / Linux / Windows
 - Docker и Docker Compose
-- Homebrew (для macOS)
-- mkcert (устанавливается автоматически через `make setup-https`)
-
-### Для локального запуска
-
-- macOS
-- Homebrew
-- mkcert (устанавливается автоматически)
-- Caddy (устанавливается автоматически)
+- **Не нужно устанавливать mkcert или Caddy** — всё работает в контейнерах!
 
 ## Решение проблем
 
-### Порт 443 занят
+### Порт 443 или 80 занят
 
 ```bash
-# Проверить что занимает порт
+# Проверить что занимает порты
 make check-ports
 
 # Остановить Docker контейнер
 make down
-
-# Или остановить локальный процесс
-make stop-proxy
 ```
 
 ### Локальные сервисы не доступны из Docker
@@ -284,16 +261,19 @@ cat /etc/hosts | grep test
 
 ## Как это работает
 
-### Docker
+### Docker-based архитектура
 
-1. **Сертификаты генерируются на хост-машине** через `mkcert` и сохраняются в `./certs/`
-2. **Папка `certs/` монтируется в контейнер** как read-only том
-3. **Caddy в контейнере читает сертификаты** из `/certs/`
-4. **Доступ к локальным сервисам** через `host.docker.internal` (Docker автоматически маппит на IP хост-машины)
+1. **Сертификаты генерируются в Docker контейнере** через `mkcert` и сохраняются в `./certs/`
+2. **Root CA сохраняется в Docker volume** (`mkcert_ca`) и переиспользуется для всех сертификатов
+3. **Root CA устанавливается на хост-машину** один раз через `make install-ca`
+4. **Папка `certs/` монтируется в Caddy контейнер** как read-only том
+5. **Caddy в контейнере читает сертификаты** из `/certs/`
+6. **Доступ к локальным сервисам** через `host.docker.internal` (Docker автоматически маппит на IP хост-машины)
 
 ### Почему это работает
 
-- `mkcert` устанавливает локальный CA в систему хост-машины
+- `mkcert` в Docker создает локальный CA и сохраняет его в volume
+- Root CA устанавливается в систему хост-машины один раз
 - Браузер на хост-машине доверяет этому CA
 - Caddy использует сертификаты, подписанные этим CA
 - Результат: HTTPS работает без предупреждений
@@ -321,18 +301,20 @@ make logs           # Проверить что всё работает
 ### Добавить новый домен
 
 ```bash
-# 1. Создать сертификат
+# 1. Создать сертификат (через Docker)
 make cert DOMAIN=newproject.test
 
 # 2. Добавить в Caddyfile:
 # newproject.test {
-#     tls ./certs/newproject.test.pem ./certs/newproject.test-key.pem
+#     tls /certs/newproject.test.pem /certs/newproject.test-key.pem
 #     reverse_proxy host.docker.internal:3000
 # }
 
-# 3. Перезапустить
+# 3. Перезапустить Caddy
 make restart
 ```
+
+**Важно:** В Caddyfile используйте `/certs/` (абсолютный путь в контейнере), а не `./certs/`
 
 ### Ежедневная работа
 

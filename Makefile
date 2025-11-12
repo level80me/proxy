@@ -1,4 +1,4 @@
-.PHONY: help up down restart logs status dev-proxy stop-proxy proxy-status check-ports clean-certs setup-https install-mkcert cert cert-wildcard list-certs
+.PHONY: help up down restart logs status check-ports clean-certs setup-https cert install-ca list-certs
 
 # Цвета для вывода
 BLUE := \033[0;34m
@@ -45,53 +45,12 @@ logs: ## Показать логи Caddy
 status: ## Показать статус контейнера
 	@docker compose ps
 
-# ============================================
-# Локальная разработка (БЕЗ Docker)
-# ============================================
-
-dev-proxy: ## Запустить Caddy reverse proxy на :443 (локально)
-	@echo "$(YELLOW)Запуск Caddy reverse proxy...$(NC)"
-	@if [ ! -d certs ] || [ -z "$$(ls -A certs/*.pem 2>/dev/null)" ]; then \
-		echo "$(YELLOW)❌ Не найдено ни одного сертификата!$(NC)"; \
-		echo "$(BLUE)Создайте сертификат:$(NC)"; \
-		echo "  $(GREEN)make setup-https$(NC)                    # для id.level80.test"; \
-		echo "  $(GREEN)make cert DOMAIN=example.test$(NC)       # для конкретного домена"; \
-		echo "  $(GREEN)make cert-wildcard DOMAIN=test$(NC)      # wildcard *.test"; \
-		exit 1; \
-	fi
-	@if ! command -v caddy &> /dev/null; then \
-		echo "$(YELLOW)Установка Caddy...$(NC)"; \
-		brew install caddy; \
-	fi
-	@if sudo lsof -Pi :443 -sTCP:LISTEN -t >/dev/null 2>&1; then \
-		echo "$(YELLOW)⚠️  Порт 443 уже занят:$(NC)"; \
-		sudo lsof -Pi :443 -sTCP:LISTEN; \
-		exit 1; \
-	fi
-	@echo "$(GREEN)✓ Caddy запущен$(NC)"
-	@echo "$(YELLOW)Для остановки: Ctrl+C$(NC)"
-	@sudo caddy run --config Caddyfile
-
-stop-proxy: ## Остановить Caddy proxy
-	@echo "$(YELLOW)Остановка Caddy proxy...$(NC)"
-	@pkill -f "caddy run" || echo "$(YELLOW)Caddy не запущен$(NC)"
-	@echo "$(GREEN)✓ Caddy остановлен$(NC)"
-
-proxy-status: ## Проверить статус Caddy и занятые порты
-	@echo "$(BLUE)Статус Caddy:$(NC)"
-	@pgrep -fl "caddy run" || echo "$(YELLOW)Caddy не запущен$(NC)"
-	@echo ""
-	@echo "$(BLUE)Порт 443:$(NC)"
-	@sudo lsof -Pi :443 -sTCP:LISTEN || echo "$(GREEN)Порт 443 свободен$(NC)"
-
 check-ports: ## Проверить какие порты используются
 	@echo "$(BLUE)Используемые порты:$(NC)"
-	@echo "$(YELLOW)Порт 3000 (server):$(NC)"
-	@lsof -Pi :3000 -sTCP:LISTEN || echo "  $(GREEN)Свободен$(NC)"
-	@echo "$(YELLOW)Порт 5173 (client):$(NC)"
-	@lsof -Pi :5173 -sTCP:LISTEN || echo "  $(GREEN)Свободен$(NC)"
-	@echo "$(YELLOW)Порт 443 (proxy):$(NC)"
-	@sudo lsof -Pi :443 -sTCP:LISTEN || echo "  $(GREEN)Свободен$(NC)"
+	@echo "$(YELLOW)Порт 443 (Caddy HTTPS):$(NC)"
+	@lsof -Pi :443 -sTCP:LISTEN || echo "  $(GREEN)Свободен$(NC)"
+	@echo "$(YELLOW)Порт 80 (Caddy HTTP):$(NC)"
+	@lsof -Pi :80 -sTCP:LISTEN || echo "  $(GREEN)Свободен$(NC)"
 
 # ============================================
 # Очистка
@@ -103,65 +62,44 @@ clean-certs: ## Удалить SSL сертификаты
 	@echo "$(GREEN)✓ Сертификаты удалены$(NC)"
 
 # ============================================
-# Утилиты
+# Утилиты (управление сертификатами)
 # ============================================
 
 setup-https: ## Настроить HTTPS для локальной разработки (id.level80.test)
-	@$(MAKE) install-mkcert
 	@$(MAKE) cert DOMAIN=id.level80.test
+	@$(MAKE) install-ca
 	@echo ""
 	@echo "$(GREEN)✓ HTTPS настроен успешно!$(NC)"
 	@echo ""
-	@echo "$(BLUE)Теперь можете запустить dev окружение:$(NC)"
-	@echo "  $(GREEN)make dev$(NC)  # Запустить всё одной командой"
-	@echo ""
-	@echo "$(YELLOW)Или в отдельных терминалах:$(NC)"
-	@echo "  $(GREEN)make dev-proxy$(NC)   # Terminal 1"
-	@echo "  $(GREEN)make dev-server$(NC)  # Terminal 2"
-	@echo "  $(GREEN)make dev-client$(NC)  # Terminal 3"
+	@echo "$(BLUE)Теперь можете запустить Caddy:$(NC)"
+	@echo "  $(GREEN)make up$(NC)     # Запустить Caddy в Docker"
+	@echo "  $(GREEN)make logs$(NC)   # Посмотреть логи"
 	@echo ""
 	@echo "$(BLUE)Откройте: $(GREEN)https://id.level80.test$(NC)"
 
-install-mkcert: ## Установить mkcert и инициализировать CA
-	@if ! command -v mkcert &> /dev/null; then \
-		echo "$(YELLOW)Установка mkcert...$(NC)"; \
-		brew install mkcert nss; \
-	fi
-	@echo "$(YELLOW)Установка локального CA...$(NC)"
-	@mkcert -install
-
-cert: ## Создать сертификат для домена (использование: make cert DOMAIN=example.test)
+cert: ## Создать сертификат через Docker (использование: make cert DOMAIN=example.test)
 ifndef DOMAIN
 	@echo "$(YELLOW)❌ Укажите домен: make cert DOMAIN=example.test$(NC)"
 	@exit 1
 endif
-	@echo "$(YELLOW)Создание сертификата для $(DOMAIN)...$(NC)"
+	@echo "$(YELLOW)🔐 Создание сертификата для $(DOMAIN)...$(NC)"
 	@mkdir -p certs
-	@cd certs && mkcert $(DOMAIN)
-	@echo "$(YELLOW)Добавление домена в /etc/hosts...$(NC)"
+	@docker compose build mkcert
+	@docker compose run --rm -e DOMAIN=$(DOMAIN) mkcert
+	@echo "$(YELLOW)📝 Добавление домена в /etc/hosts...$(NC)"
 	@grep -q "$(DOMAIN)" /etc/hosts || echo "127.0.0.1 $(DOMAIN)" | sudo tee -a /etc/hosts
-	@echo "$(GREEN)✓ Сертификат для $(DOMAIN) создан!$(NC)"
-	@echo "$(BLUE)Файлы:$(NC)"
-	@echo "  certs/$(DOMAIN).pem"
-	@echo "  certs/$(DOMAIN)-key.pem"
+	@echo "$(GREEN)✅ Сертификат для $(DOMAIN) создан!$(NC)"
 
-cert-wildcard: ## Создать wildcard сертификат (использование: make cert-wildcard DOMAIN=test)
-ifndef DOMAIN
-	@echo "$(YELLOW)❌ Укажите базовый домен: make cert-wildcard DOMAIN=test$(NC)"
-	@exit 1
-endif
-	@echo "$(YELLOW)Создание wildcard сертификата для *.$(DOMAIN)...$(NC)"
-	@mkdir -p certs
-	@cd certs && mkcert "*.$(DOMAIN)" $(DOMAIN)
-	@echo "$(GREEN)✓ Wildcard сертификат для *.$(DOMAIN) создан!$(NC)"
-	@echo "$(BLUE)Файлы:$(NC)"
-	@echo "  certs/_wildcard.$(DOMAIN).pem"
-	@echo "  certs/_wildcard.$(DOMAIN)-key.pem"
-	@echo ""
-	@echo "$(YELLOW)⚠️  Wildcard сертификат *.$(DOMAIN) покрывает только:$(NC)"
-	@echo "  ✓ mocourses.$(DOMAIN)"
-	@echo "  ✓ mojournal.$(DOMAIN)"
-	@echo "  ✗ id.level80.$(DOMAIN) (поддомен 2-го уровня - нужен отдельный cert)"
+install-ca: ## Установить Root CA в систему (нужно выполнить один раз)
+	@echo "$(YELLOW)📋 Установка Root CA в систему...$(NC)"
+	@if [ ! -f certs/rootCA.pem ]; then \
+		echo "$(YELLOW)Извлечение rootCA из Docker...$(NC)"; \
+		docker compose run --rm mkcert sh -c "cat /root/.local/share/mkcert/rootCA.pem" > certs/rootCA.pem; \
+	fi
+	@echo "$(YELLOW)Установка сертификата в систему (требуется пароль)...$(NC)"
+	@sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain certs/rootCA.pem || true
+	@echo "$(GREEN)✅ Root CA установлен$(NC)"
+	@echo "$(YELLOW)⚠️  Возможно потребуется перезапустить браузер$(NC)"
 
 list-certs: ## Показать все созданные сертификаты
 	@echo "$(BLUE)Созданные сертификаты:$(NC)"

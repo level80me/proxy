@@ -9,7 +9,7 @@ services:
     volumes:
       # Конфигурация Caddy (read-only)
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      # SSL сертификаты с хост-машины (read-only)
+      # SSL сертификаты (read-only)
       - ./certs:/certs:ro
       # Постоянные данные Caddy (автоматические сертификаты, кэш)
       - caddy_data:/data
@@ -21,11 +21,31 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
+  # Сервис для генерации SSL сертификатов
+  mkcert:
+    build:
+      context: .
+      dockerfile: Dockerfile.mkcert
+    container_name: mkcert-generator
+    volumes:
+      # Папка для сертификатов (read-write)
+      - ./certs:/certs
+      # Сохраняем CA между запусками
+      - mkcert_ca:/root/.local/share/mkcert
+    environment:
+      - DOMAIN=${DOMAIN:-id.level80.test}
+    profiles:
+      - tools
+    networks:
+      - caddy-network
+
 volumes:
   caddy_data:
     name: caddy_data
   caddy_config:
     name: caddy_config
+  mkcert_ca:
+    name: mkcert_ca
 
 networks:
   caddy-network:

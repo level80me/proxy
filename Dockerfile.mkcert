@@ -1,0 +1,19 @@
+FROM alpine:latest
+
+# Устанавливаем mkcert и ca-certificates
+RUN apk add --no-cache \
+    ca-certificates \
+    nss-tools \
+    wget
+
+# Устанавливаем mkcert
+RUN wget -O /usr/local/bin/mkcert https://github.com/FiloSottile/mkcert/releases/download/v1.4.4/mkcert-v1.4.4-linux-amd64 && \
+    chmod +x /usr/local/bin/mkcert
+
+WORKDIR /certs
+
+# Скрипт для генерации сертификатов
+COPY scripts/generate-cert.sh /usr/local/bin/generate-cert.sh
+RUN chmod +x /usr/local/bin/generate-cert.sh
+
+ENTRYPOINT ["/usr/local/bin/generate-cert.sh"]
