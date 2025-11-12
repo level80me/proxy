@@ -16,8 +16,12 @@ help: ## Показать это сообщение помощи
 
 dev-proxy: ## Запустить Caddy reverse proxy на :443
 	@echo "$(YELLOW)Запуск Caddy reverse proxy...$(NC)"
-	@if [ ! -f certs/id.level80.test.pem ]; then \
-		echo "$(YELLOW)❌ Сначала выполните: make setup-https$(NC)"; \
+	@if [ ! -d certs ] || [ -z "$$(ls -A certs/*.pem 2>/dev/null)" ]; then \
+		echo "$(YELLOW)❌ Не найдено ни одного сертификата!$(NC)"; \
+		echo "$(BLUE)Создайте сертификат:$(NC)"; \
+		echo "  $(GREEN)make setup-https$(NC)                    # для id.level80.test"; \
+		echo "  $(GREEN)make cert DOMAIN=example.test$(NC)       # для конкретного домена"; \
+		echo "  $(GREEN)make cert-wildcard DOMAIN=test$(NC)      # wildcard *.test"; \
 		exit 1; \
 	fi
 	@if ! command -v caddy &> /dev/null; then \
