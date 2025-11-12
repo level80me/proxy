@@ -3,9 +3,9 @@
 }
 
 id.level80.test {
-    tls ./certs/id.level80.test.pem ./certs/id.level80.test-key.pem
+    tls /certs/id.level80.test.pem /certs/id.level80.test-key.pem
     
-    reverse_proxy localhost:5173 {
+    reverse_proxy host.docker.internal:5173 {
         header_up Host {host}
         header_up X-Real-IP {remote_host}
         header_up X-Forwarded-For {remote_host}

@@ -1,0 +1,32 @@
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: caddy-proxy
+    restart: unless-stopped
+    ports:
+      - "443:443" # HTTPS
+      - "80:80" # HTTP (для редиректа на HTTPS)
+    volumes:
+      # Конфигурация Caddy (read-only)
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # SSL сертификаты с хост-машины (read-only)
+      - ./certs:/certs:ro
+      # Постоянные данные Caddy (автоматические сертификаты, кэш)
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - caddy-network
+    # Для доступа к локальным сервисам на хост-машине
+    # Используйте host.docker.internal:PORT в Caddyfile
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  caddy_data:
+    name: caddy_data
+  caddy_config:
+    name: caddy_config
+
+networks:
+  caddy-network:
+    name: caddy-network

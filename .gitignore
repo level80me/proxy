@@ -1,0 +1,6 @@
+# Docker volumes
+caddy_data/
+caddy_config/
+
+# Сертификаты (генерируются локально)
+# certs/ оставляем в git, но сами сертификаты игнорируются через certs/.gitignore

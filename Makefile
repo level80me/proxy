@@ -1,4 +1,4 @@
-.PHONY: help dev-proxy stop-proxy proxy-status check-ports clean-certs setup-https install-mkcert cert cert-wildcard list-certs
+.PHONY: help up down restart logs status dev-proxy stop-proxy proxy-status check-ports clean-certs setup-https install-mkcert cert cert-wildcard list-certs
 
 # Цвета для вывода
 BLUE := \033[0;34m
@@ -11,10 +11,45 @@ help: ## Показать это сообщение помощи
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "  $(GREEN)%-20s$(NC) %s\n", $$1, $$2}'
 
 # ============================================
+# Docker (рекомендуется)
+# ============================================
+
+up: ## Запустить Caddy в Docker
+	@echo "$(YELLOW)Запуск Caddy в Docker...$(NC)"
+	@if [ ! -d certs ] || [ -z "$$(ls -A certs/*.pem 2>/dev/null)" ]; then \
+		echo "$(YELLOW)❌ Не найдено ни одного сертификата!$(NC)"; \
+		echo "$(BLUE)Создайте сертификат:$(NC)"; \
+		echo "  $(GREEN)make setup-https$(NC)                    # для id.level80.test"; \
+		echo "  $(GREEN)make cert DOMAIN=example.test$(NC)       # для конкретного домена"; \
+		echo "  $(GREEN)make cert-wildcard DOMAIN=test$(NC)      # wildcard *.test"; \
+		exit 1; \
+	fi
+	@docker compose up -d
+	@echo "$(GREEN)✓ Caddy запущен в Docker$(NC)"
+	@echo "$(BLUE)Логи: $(GREEN)make logs$(NC)"
+	@echo "$(BLUE)Остановить: $(GREEN)make down$(NC)"
+
+down: ## Остановить Caddy в Docker
+	@echo "$(YELLOW)Остановка Caddy...$(NC)"
+	@docker compose down
+	@echo "$(GREEN)✓ Caddy остановлен$(NC)"
+
+restart: ## Перезапустить Caddy в Docker
+	@echo "$(YELLOW)Перезапуск Caddy...$(NC)"
+	@docker compose restart
+	@echo "$(GREEN)✓ Caddy перезапущен$(NC)"
+
+logs: ## Показать логи Caddy
+	@docker compose logs -f caddy
+
+status: ## Показать статус контейнера
+	@docker compose ps
+
+# ============================================
 # Локальная разработка (БЕЗ Docker)
 # ============================================
 
-dev-proxy: ## Запустить Caddy reverse proxy на :443
+dev-proxy: ## Запустить Caddy reverse proxy на :443 (локально)
 	@echo "$(YELLOW)Запуск Caddy reverse proxy...$(NC)"
 	@if [ ! -d certs ] || [ -z "$$(ls -A certs/*.pem 2>/dev/null)" ]; then \
 		echo "$(YELLOW)❌ Не найдено ни одного сертификата!$(NC)"; \
