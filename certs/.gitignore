@@ -1,0 +1,7 @@
+# Игнорировать все сертификаты
+*.pem
+*.key
+
+# Кроме .gitkeep
+!.gitkeep
+!.gitignore
