@@ -67,19 +67,10 @@ clean-certs: ## Удалить SSL сертификаты
 # Утилиты
 # ============================================
 
-setup-https: ## Настроить HTTPS для локальной разработки
-	@echo "$(YELLOW)Настройка HTTPS для локальной разработки...$(NC)"
-	@if ! command -v mkcert &> /dev/null; then \
-		echo "$(YELLOW)Установка mkcert...$(NC)"; \
-		brew install mkcert nss; \
-	fi
-	@echo "$(YELLOW)Установка локального CA...$(NC)"
-	@mkcert -install
-	@echo "$(YELLOW)Создание сертификатов для id.level80.test...$(NC)"
-	@mkdir -p certs
-	@cd certs && mkcert id.level80.test
-	@echo "$(YELLOW)Добавление домена в /etc/hosts...$(NC)"
-	@grep -q "id.level80.test" /etc/hosts || echo "127.0.0.1 id.level80.test" | sudo tee -a /etc/hosts
+setup-https: ## Настроить HTTPS для локальной разработки (id.level80.test)
+	@$(MAKE) install-mkcert
+	@$(MAKE) cert DOMAIN=id.level80.test
+	@echo ""
 	@echo "$(GREEN)✓ HTTPS настроен успешно!$(NC)"
 	@echo ""
 	@echo "$(BLUE)Теперь можете запустить dev окружение:$(NC)"
@@ -91,5 +82,57 @@ setup-https: ## Настроить HTTPS для локальной разраб�
 	@echo "  $(GREEN)make dev-client$(NC)  # Terminal 3"
 	@echo ""
 	@echo "$(BLUE)Откройте: $(GREEN)https://id.level80.test$(NC)"
+
+install-mkcert: ## Установить mkcert и инициализировать CA
+	@if ! command -v mkcert &> /dev/null; then \
+		echo "$(YELLOW)Установка mkcert...$(NC)"; \
+		brew install mkcert nss; \
+	fi
+	@echo "$(YELLOW)Установка локального CA...$(NC)"
+	@mkcert -install
+
+cert: ## Создать сертификат для домена (использование: make cert DOMAIN=example.test)
+ifndef DOMAIN
+	@echo "$(YELLOW)❌ Укажите домен: make cert DOMAIN=example.test$(NC)"
+	@exit 1
+endif
+	@echo "$(YELLOW)Создание сертификата для $(DOMAIN)...$(NC)"
+	@mkdir -p certs
+	@cd certs && mkcert $(DOMAIN)
+	@echo "$(YELLOW)Добавление домена в /etc/hosts...$(NC)"
+	@grep -q "$(DOMAIN)" /etc/hosts || echo "127.0.0.1 $(DOMAIN)" | sudo tee -a /etc/hosts
+	@echo "$(GREEN)✓ Сертификат для $(DOMAIN) создан!$(NC)"
+	@echo "$(BLUE)Файлы:$(NC)"
+	@echo "  certs/$(DOMAIN).pem"
+	@echo "  certs/$(DOMAIN)-key.pem"
+
+cert-wildcard: ## Создать wildcard сертификат (использование: make cert-wildcard DOMAIN=test)
+ifndef DOMAIN
+	@echo "$(YELLOW)❌ Укажите базовый домен: make cert-wildcard DOMAIN=test$(NC)"
+	@exit 1
+endif
+	@echo "$(YELLOW)Создание wildcard сертификата для *.$(DOMAIN)...$(NC)"
+	@mkdir -p certs
+	@cd certs && mkcert "*.$(DOMAIN)" $(DOMAIN)
+	@echo "$(GREEN)✓ Wildcard сертификат для *.$(DOMAIN) создан!$(NC)"
+	@echo "$(BLUE)Файлы:$(NC)"
+	@echo "  certs/_wildcard.$(DOMAIN).pem"
+	@echo "  certs/_wildcard.$(DOMAIN)-key.pem"
+	@echo ""
+	@echo "$(YELLOW)⚠️  Wildcard сертификат *.$(DOMAIN) покрывает только:$(NC)"
+	@echo "  ✓ mocourses.$(DOMAIN)"
+	@echo "  ✓ mojournal.$(DOMAIN)"
+	@echo "  ✗ id.level80.$(DOMAIN) (поддомен 2-го уровня - нужен отдельный cert)"
+
+list-certs: ## Показать все созданные сертификаты
+	@echo "$(BLUE)Созданные сертификаты:$(NC)"
+	@if [ -d certs ]; then \
+		ls -lh certs/*.pem 2>/dev/null | awk '{print "  " $$9}' || echo "  $(YELLOW)Нет сертификатов$(NC)"; \
+	else \
+		echo "  $(YELLOW)Директория certs не существует$(NC)"; \
+	fi
+	@echo ""
+	@echo "$(BLUE)Домены в /etc/hosts:$(NC)"
+	@grep -E "127\.0\.0\.1.*\.test|127\.0\.0\.1.*\.ru" /etc/hosts 2>/dev/null | sed 's/^/  /' || echo "  $(YELLOW)Нет локальных доменов$(NC)"
 
 .DEFAULT_GOAL := help
