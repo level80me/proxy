@@ -1,4 +1,4 @@
-.PHONY: help dev prod build up down logs clean install
+.PHONY: help dev-proxy stop-proxy proxy-status check-ports clean-certs setup-https install-mkcert cert cert-wildcard list-certs
 
 # Цвета для вывода
 BLUE := \033[0;34m
