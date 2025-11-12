@@ -1,0 +1,95 @@
+.PHONY: help dev prod build up down logs clean install
+
+# Цвета для вывода
+BLUE := \033[0;34m
+GREEN := \033[0;32m
+YELLOW := \033[0;33m
+NC := \033[0m # No Color
+
+help: ## Показать это сообщение помощи
+	@echo "$(BLUE)Level80 ID - Доступные команды:$(NC)"
+	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "  $(GREEN)%-20s$(NC) %s\n", $$1, $$2}'
+
+# ============================================
+# Локальная разработка (БЕЗ Docker)
+# ============================================
+
+dev-proxy: ## Запустить Caddy reverse proxy на :443
+	@echo "$(YELLOW)Запуск Caddy reverse proxy...$(NC)"
+	@if [ ! -f certs/id.level80.test.pem ]; then \
+		echo "$(YELLOW)❌ Сначала выполните: make setup-https$(NC)"; \
+		exit 1; \
+	fi
+	@if ! command -v caddy &> /dev/null; then \
+		echo "$(YELLOW)Установка Caddy...$(NC)"; \
+		brew install caddy; \
+	fi
+	@if sudo lsof -Pi :443 -sTCP:LISTEN -t >/dev/null 2>&1; then \
+		echo "$(YELLOW)⚠️  Порт 443 уже занят:$(NC)"; \
+		sudo lsof -Pi :443 -sTCP:LISTEN; \
+		exit 1; \
+	fi
+	@echo "$(GREEN)✓ Caddy запущен$(NC)"
+	@echo "$(YELLOW)Для остановки: Ctrl+C$(NC)"
+	@sudo caddy run --config Caddyfile
+
+stop-proxy: ## Остановить Caddy proxy
+	@echo "$(YELLOW)Остановка Caddy proxy...$(NC)"
+	@pkill -f "caddy run" || echo "$(YELLOW)Caddy не запущен$(NC)"
+	@echo "$(GREEN)✓ Caddy остановлен$(NC)"
+
+proxy-status: ## Проверить статус Caddy и занятые порты
+	@echo "$(BLUE)Статус Caddy:$(NC)"
+	@pgrep -fl "caddy run" || echo "$(YELLOW)Caddy не запущен$(NC)"
+	@echo ""
+	@echo "$(BLUE)Порт 443:$(NC)"
+	@sudo lsof -Pi :443 -sTCP:LISTEN || echo "$(GREEN)Порт 443 свободен$(NC)"
+
+check-ports: ## Проверить какие порты используются
+	@echo "$(BLUE)Используемые порты:$(NC)"
+	@echo "$(YELLOW)Порт 3000 (server):$(NC)"
+	@lsof -Pi :3000 -sTCP:LISTEN || echo "  $(GREEN)Свободен$(NC)"
+	@echo "$(YELLOW)Порт 5173 (client):$(NC)"
+	@lsof -Pi :5173 -sTCP:LISTEN || echo "  $(GREEN)Свободен$(NC)"
+	@echo "$(YELLOW)Порт 443 (proxy):$(NC)"
+	@sudo lsof -Pi :443 -sTCP:LISTEN || echo "  $(GREEN)Свободен$(NC)"
+
+# ============================================
+# Очистка
+# ============================================
+
+clean-certs: ## Удалить SSL сертификаты
+	@echo "$(YELLOW)Удаление SSL сертификатов...$(NC)"
+	rm -rf certs
+	@echo "$(GREEN)✓ Сертификаты удалены$(NC)"
+
+# ============================================
+# Утилиты
+# ============================================
+
+setup-https: ## Настроить HTTPS для локальной разработки
+	@echo "$(YELLOW)Настройка HTTPS для локальной разработки...$(NC)"
+	@if ! command -v mkcert &> /dev/null; then \
+		echo "$(YELLOW)Установка mkcert...$(NC)"; \
+		brew install mkcert nss; \
+	fi
+	@echo "$(YELLOW)Установка локального CA...$(NC)"
+	@mkcert -install
+	@echo "$(YELLOW)Создание сертификатов для id.level80.test...$(NC)"
+	@mkdir -p certs
+	@cd certs && mkcert id.level80.test
+	@echo "$(YELLOW)Добавление домена в /etc/hosts...$(NC)"
+	@grep -q "id.level80.test" /etc/hosts || echo "127.0.0.1 id.level80.test" | sudo tee -a /etc/hosts
+	@echo "$(GREEN)✓ HTTPS настроен успешно!$(NC)"
+	@echo ""
+	@echo "$(BLUE)Теперь можете запустить dev окружение:$(NC)"
+	@echo "  $(GREEN)make dev$(NC)  # Запустить всё одной командой"
+	@echo ""
+	@echo "$(YELLOW)Или в отдельных терминалах:$(NC)"
+	@echo "  $(GREEN)make dev-proxy$(NC)   # Terminal 1"
+	@echo "  $(GREEN)make dev-server$(NC)  # Terminal 2"
+	@echo "  $(GREEN)make dev-client$(NC)  # Terminal 3"
+	@echo ""
+	@echo "$(BLUE)Откройте: $(GREEN)https://id.level80.test$(NC)"
+
+.DEFAULT_GOAL := help
