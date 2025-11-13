@@ -1,0 +1,17 @@
+# Пример конфигурации для id.level80.test
+# Скопируйте и адаптируйте под свой проект
+
+id.level80.test {
+    tls /certs/_wildcard.level80.test.pem /certs/_wildcard.level80.test-key.pem
+    
+    reverse_proxy host.docker.internal:5173 {
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+    }
+}
+
+http://id.level80.test {
+    redir https://{host}{uri} permanent
+}

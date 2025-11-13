@@ -2,26 +2,5 @@
     auto_https off
 }
 
-# Wildcard для всех поддоменов *.level80.test
-*.level80.test {
-    tls /certs/_wildcard.level80.test.pem /certs/_wildcard.level80.test-key.pem
-    
-    # По умолчанию проксируем на порт 5173 (Vite dev server)
-    reverse_proxy host.docker.internal:5173 {
-        header_up Host {host}
-        header_up X-Real-IP {remote_host}
-        header_up X-Forwarded-For {remote_host}
-        header_up X-Forwarded-Proto {scheme}
-    }
-}
-
-# Пример: конкретный поддомен на другой порт
-# api.level80.test {
-#     tls /certs/_wildcard.level80.test.pem /certs/_wildcard.level80.test-key.pem
-#     reverse_proxy host.docker.internal:3000
-# }
-
-# HTTP редирект для всех поддоменов
-http://*.level80.test {
-    redir https://{host}{uri} permanent
-}
+# Импортируем все конфигурации из Caddyfile.d/
+import Caddyfile.d/*.caddy

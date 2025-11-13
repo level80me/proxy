@@ -7,8 +7,10 @@ services:
       - "443:443" # HTTPS
       - "80:80" # HTTP (для редиректа на HTTPS)
     volumes:
-      # Конфигурация Caddy (read-only)
+      # Главный Caddyfile (read-only)
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Модульные конфиги (read-only)
+      - ./Caddyfile.d:/etc/caddy/Caddyfile.d:ro
       # SSL сертификаты (read-only)
       - ./certs:/certs:ro
       # Постоянные данные Caddy (автоматические сертификаты, кэш)
@@ -34,6 +36,24 @@ services:
       - mkcert_ca:/root/.local/share/mkcert
     environment:
       - DOMAIN=${DOMAIN:-id.level80.test}
+    profiles:
+      - tools
+    networks:
+      - caddy-network
+
+  # Сервис для генерации Caddy конфигов
+  caddy-config:
+    build:
+      context: .
+      dockerfile: Dockerfile.config
+    container_name: caddy-config-generator
+    volumes:
+      # Папка для конфигов (read-write)
+      - ./Caddyfile.d:/config
+    environment:
+      - DOMAIN=${DOMAIN}
+      - PORT=${PORT:-5173}
+      - CERT_TYPE=${CERT_TYPE:-wildcard}
     profiles:
       - tools
     networks:

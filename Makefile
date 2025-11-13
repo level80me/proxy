@@ -1,4 +1,4 @@
-.PHONY: help up down restart logs status check-ports clean-certs setup-https cert install-ca list-certs
+.PHONY: help up down restart logs status check-ports clean-certs setup-https cert install-ca domain config list-certs
 
 # Цвета для вывода
 BLUE := \033[0;34m
@@ -111,6 +111,39 @@ install-ca: ## Установить Root CA в систему (нужно вып
 	@sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain certs/rootCA.pem || true
 	@echo "$(GREEN)✅ Root CA установлен$(NC)"
 	@echo "$(YELLOW)⚠️  Возможно потребуется перезапустить браузер$(NC)"
+
+domain: ## Создать домен с конфигом (использование: make domain DOMAIN=api.level80.test PORT=3000)
+ifndef DOMAIN
+	@echo "$(YELLOW)❌ Укажите домен: make domain DOMAIN=api.level80.test PORT=3000$(NC)"
+	@exit 1
+endif
+	@echo "$(BLUE)🚀 Настройка домена $(DOMAIN)...$(NC)"
+	@echo ""
+	@echo "$(YELLOW)📝 Генерация Caddy конфигурации...$(NC)"
+	@mkdir -p Caddyfile.d
+	@docker compose build caddy-config
+	@docker compose run --rm -e DOMAIN=$(DOMAIN) -e PORT=$(PORT) -e CERT_TYPE=$(CERT_TYPE) caddy-config
+	@echo ""
+	@echo "$(YELLOW)📝 Добавление домена в /etc/hosts...$(NC)"
+	@grep -q "$(DOMAIN)" /etc/hosts || echo "127.0.0.1 $(DOMAIN)" | sudo tee -a /etc/hosts
+	@echo ""
+	@echo "$(GREEN)✅ Домен $(DOMAIN) настроен!$(NC)"
+	@echo "$(BLUE)Конфиг: $(NC)Caddyfile.d/$(DOMAIN).caddy"
+	@echo "$(BLUE)Порт: $(NC)$(PORT)"
+	@echo ""
+	@echo "$(YELLOW)Перезапустите Caddy:$(NC)"
+	@echo "  $(GREEN)make restart$(NC)"
+
+config: ## Создать только Caddy конфиг (использование: make config DOMAIN=api.level80.test PORT=3000)
+ifndef DOMAIN
+	@echo "$(YELLOW)❌ Укажите домен: make config DOMAIN=api.level80.test PORT=3000$(NC)"
+	@exit 1
+endif
+	@echo "$(YELLOW)📝 Генерация Caddy конфигурации для $(DOMAIN)...$(NC)"
+	@mkdir -p Caddyfile.d
+	@docker compose build caddy-config
+	@docker compose run --rm -e DOMAIN=$(DOMAIN) -e PORT=$(PORT) -e CERT_TYPE=$(CERT_TYPE) caddy-config
+	@echo "$(GREEN)✅ Конфигурация создана: Caddyfile.d/$(DOMAIN).caddy$(NC)"
 
 list-certs: ## Показать все созданные сертификаты
 	@echo "$(BLUE)Созданные сертификаты:$(NC)"
