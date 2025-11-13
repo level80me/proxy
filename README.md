@@ -9,6 +9,7 @@
 - 🌐 Wildcard сертификат для всех поддоменов `*.level80.test`
 - 🚀 Простое управление через Makefile
 - 🔒 Доверенные сертификаты без предупреждений браузера
+- 📁 Модульная система конфигурации через `Caddyfile.d/`
 
 ## Быстрый старт
 
@@ -21,76 +22,84 @@ docker --version
 docker compose version
 ```
 
-### 1. Настройка HTTPS
+### Первый запуск (для новых разработчиков)
 
-Для начала работы создайте wildcard SSL сертификат через Docker:
+**Шаг 1: Клонируйте репозиторий**
 
 ```bash
-# Базовая настройка (создаст wildcard сертификат для *.level80.test и установит CA)
-make setup-https
-
-# Или создайте сертификат для конкретного домена
-make cert DOMAIN=mocourses.test
-make cert DOMAIN=mojournal.test
-
-# Или wildcard для другого домена
-make cert DOMAIN="*.example.test"
-
-# После первого создания сертификата установите Root CA в систему (один раз)
-make install-ca
+git clone git@github.com:level80me/proxy.git
+cd proxy
 ```
 
-**Важно:**
-
-- Root CA нужно установить только один раз, чтобы браузер доверял всем сертификатам
-- Wildcard сертификат `*.level80.test` покрывает все поддомены: `id.level80.test`, `api.level80.test`, `admin.level80.test` и т.д.
-
-### 2. Добавьте домены
-
-Используйте команду `make domain` для автоматической настройки домена:
+**Шаг 2: Настройте HTTPS (одна команда)**
 
 ```bash
-# Создать домен с конфигом (wildcard сертификат уже есть)
+make setup-https
+```
+
+Эта команда автоматически:
+
+- ✅ Создаст wildcard сертификат `*.level80.test` в Docker контейнере
+- ✅ Извлечёт Root CA из Docker volume
+- ✅ Установит Root CA в систему (потребуется ввести пароль администратора)
+- ✅ Настроит доверие для всех поддоменов `*.level80.test`
+
+> **Примечание:** Root CA устанавливается один раз. После этого все поддомены `*.level80.test` будут автоматически доверенными.
+
+**Шаг 3: Добавьте нужные домены**
+
+```bash
+# Добавить домен для вашего приложения
 make domain DOMAIN=id.level80.test PORT=5173
 make domain DOMAIN=api.level80.test PORT=3000
 make domain DOMAIN=admin.level80.test PORT=8080
 ```
 
-Это автоматически:
+Каждая команда автоматически:
 
 - Создаст конфиг-файл в `Caddyfile.d/`
 - Добавит домен в `/etc/hosts`
-- Настроит проксирование на нужный порт
+- Настроит проксирование на указанный порт
 
-### 3. Запуск прокси
+**Шаг 4: Запустите Caddy**
 
 ```bash
 make up     # Запустить Caddy в Docker
-make logs   # Посмотреть логи
-make down   # Остановить
+make logs   # Посмотреть логи (Ctrl+C для выхода)
 ```
 
-Откройте https://id.level80.test, https://api.level80.test и т.д.!
+**Готово!** 🎉
+
+Откройте https://id.level80.test, https://api.level80.test и т.д. — браузер не будет показывать предупреждения о сертификате.
+
+> **Важно:** После установки Root CA может потребоваться перезапустить браузер.
 
 ## Управление доменами
 
-### Быстрое добавление домена
+### Добавление нового домена (рекомендуется)
 
 Команда `make domain` создает всё необходимое для нового домена:
 
 ```bash
-# Добавить домен с портом
-make domain DOMAIN=api.level80.test PORT=3000
+# Добавить домен с указанным портом
+make domain DOMAIN=myapp.level80.test PORT=3000
 
 # Порт по умолчанию 5173
-make domain DOMAIN=admin.level80.test
+make domain DOMAIN=frontend.level80.test
 ```
 
 Эта команда автоматически:
 
-- Создает Caddy конфиг в `Caddyfile.d/`
-- Добавляет домен в `/etc/hosts`
-- Использует wildcard сертификат
+- ✅ Создает Caddy конфиг в `Caddyfile.d/myapp.level80.test.caddy`
+- ✅ Добавляет домен в `/etc/hosts` (127.0.0.1)
+- ✅ Использует wildcard сертификат `*.level80.test`
+- ✅ Настраивает проксирование на `host.docker.internal:PORT`
+
+После добавления домена:
+
+```bash
+make restart   # Перезапустить Caddy для применения изменений
+```
 
 ### Создание только конфига
 
@@ -102,13 +111,38 @@ make config DOMAIN=api.level80.test PORT=3000
 
 ### Ручное редактирование
 
-Все конфиги находятся в `Caddyfile.d/*.caddy`. Можно редактировать их вручную или использовать `*.caddy.example` как шаблон.
+Все конфиги находятся в `Caddyfile.d/*.caddy`. Можно редактировать их вручную:
+
+```bash
+# Пример: Caddyfile.d/myapp.level80.test.caddy
+myapp.level80.test {
+    tls /certs/_wildcard.level80.test.pem /certs/_wildcard.level80.test-key.pem
+
+    reverse_proxy host.docker.internal:3000 {
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+    }
+}
+```
+
+После редактирования: `make restart`
 
 ## Управление сертификатами
 
+### Wildcard сертификат (уже настроен)
+
+После запуска `make setup-https` у вас уже есть wildcard сертификат `*.level80.test`, который покрывает:
+
+- ✅ `id.level80.test`
+- ✅ `api.level80.test`
+- ✅ `admin.level80.test`
+- ✅ Любой другой поддомен `*.level80.test`
+
+**Не нужно создавать новые сертификаты для каждого поддомена!**
+
 ### Создание сертификата для другого домена
 
-Wildcard сертификат `*.level80.test` уже покрывает все поддомены. Для других доменов:
+Если нужен сертификат для другого домена (не `*.level80.test`):
 
 ```bash
 # Для конкретного домена
@@ -116,31 +150,24 @@ make cert DOMAIN=example.com
 
 # Для wildcard другого домена
 make cert DOMAIN="*.example.com"
-```
 
-### Установка Root CA (один раз)
-
-После создания первого сертификата установите Root CA:
-
-```bash
+# Установить Root CA (если еще не установлен)
 make install-ca
 ```
 
-Это нужно сделать **один раз**. После установки может потребоваться перезапуск браузера.
-
-### Просмотр созданных сертификатов
+### Проверка сертификатов
 
 ```bash
-make list-certs
+make list-certs    # Показать все созданные сертификаты
 ```
-
-Покажет все созданные сертификаты и домены в `/etc/hosts`.
 
 ### Удаление всех сертификатов
 
 ```bash
-make clean-certs
+make clean-certs   # Удалить все сертификаты и Docker volume
 ```
+
+> **Внимание:** После удаления сертификатов нужно заново запустить `make setup-https`
 
 ## Управление прокси
 
@@ -182,50 +209,80 @@ make check-ports # Проверить какие порты заняты
 
 ## Примеры использования
 
-### Полный workflow для нового проекта
+### Пример 1: Добавление нового поддомена level80.test
 
 ```bash
-# 1. Создать сертификат
-make cert DOMAIN=myapp.test
+# У вас уже есть wildcard сертификат после make setup-https
+# Просто добавьте новый домен:
 
-# 2. Добавить конфигурацию в Caddyfile
-# (см. раздел "Обновление Caddyfile для нового домена")
+make domain DOMAIN=blog.level80.test PORT=4000
+make restart
 
-# 3. Запустить (или перезапустить) Caddy
-make up        # Первый запуск
-# или
-make restart   # Если уже запущен
-
-# 4. Проверить что работает
-curl -I https://myapp.test
+# Готово! Откройте https://blog.level80.test
 ```
 
-### Настройка для нескольких поддоменов level80.test
+### Пример 2: Настройка для нескольких приложений
 
 ```bash
-# Wildcard сертификат уже покрывает все поддомены!
-# Просто добавьте их в /etc/hosts
+# Frontend на порту 5173
+make domain DOMAIN=app.level80.test PORT=5173
 
-echo "127.0.0.1 id.level80.test" | sudo tee -a /etc/hosts
-echo "127.0.0.1 api.level80.test" | sudo tee -a /etc/hosts
-echo "127.0.0.1 admin.level80.test" | sudo tee -a /etc/hosts
+# API на порту 3000
+make domain DOMAIN=api.level80.test PORT=3000
 
-# Для разных портов отредактируйте Caddyfile (см. примеры в файле)
+# Admin панель на порту 8080
+make domain DOMAIN=admin.level80.test PORT=8080
+
+# Применить изменения
+make restart
+
+# Откройте:
+# - https://app.level80.test
+# - https://api.level80.test
+# - https://admin.level80.test
 ```
 
-### Настройка для доменов вне level80.test
+### Пример 3: Работа с другими доменами (не level80.test)
 
 ```bash
-# Создаем сертификаты для других доменов
-make cert DOMAIN=mocourses.test
-make cert DOMAIN=mojournal.test
-make cert DOMAIN="*.sabionline.ru"
+# 1. Создать сертификат для нового домена
+make cert DOMAIN=myproject.test
 
-# Просмотр созданных сертификатов
-make list-certs
+# 2. Установить Root CA (если еще не установлен)
+make install-ca
+
+# 3. Создать конфиг вручную в Caddyfile.d/myproject.test.caddy
+# 4. Добавить в /etc/hosts: echo "127.0.0.1 myproject.test" | sudo tee -a /etc/hosts
+# 5. Перезапустить Caddy: make restart
 ```
 
-### Обновление Caddyfile для нового домена
+### Пример 4: Ручное редактирование с CORS
+
+```bash
+nano Caddyfile.d/api.level80.test.caddy
+```
+
+```caddyfile
+api.level80.test {
+    tls /certs/_wildcard.level80.test.pem /certs/_wildcard.level80.test-key.pem
+
+    @cors_preflight method OPTIONS
+    handle @cors_preflight {
+        header Access-Control-Allow-Origin "*"
+        header Access-Control-Allow-Methods "GET, POST, PUT, DELETE, OPTIONS"
+        respond 204
+    }
+
+    reverse_proxy host.docker.internal:3000
+    header Access-Control-Allow-Origin "*"
+}
+```
+
+```bash
+make restart
+```
+
+### Ручное редактирование Caddyfile
 
 После создания сертификата добавьте конфигурацию в `Caddyfile`:
 
@@ -314,8 +371,14 @@ reverse_proxy localhost:5173
 ### Сертификат не доверенный
 
 ```bash
-# Переустановить локальный CA
-mkcert -install
+# Переустановить Root CA
+make install-ca
+
+# Или создать заново всё
+make clean-certs
+make setup-https
+
+# После установки перезапустите браузер
 ```
 
 ### Домен не резолвится
@@ -323,14 +386,40 @@ mkcert -install
 Проверьте `/etc/hosts`:
 
 ```bash
-cat /etc/hosts | grep test
+cat /etc/hosts | grep level80.test
 ```
 
 Должны быть записи вида:
 
 ```
 127.0.0.1 id.level80.test
-127.0.0.1 mocourses.test
+127.0.0.1 api.level80.test
+```
+
+Если нет, добавьте через `make domain` или вручную:
+
+```bash
+echo "127.0.0.1 myapp.level80.test" | sudo tee -a /etc/hosts
+```
+
+### Caddy не видит изменения в конфиге
+
+```bash
+# Перезапустите Caddy после изменения Caddyfile.d/*.caddy
+make restart
+
+# Проверьте логи на ошибки
+make logs
+```
+
+### Docker контейнер не запускается
+
+```bash
+# Проверьте что порты 80 и 443 свободны
+make check-ports
+
+# Посмотрите логи
+docker logs caddy-proxy
 ```
 
 ## Как это работает
@@ -360,33 +449,34 @@ cat /etc/hosts | grep test
 - ✅ Docker контейнер имеет read-only доступ к сертификатам
 - ⚠️ Для продакшена используйте настоящие SSL сертификаты (Let's Encrypt)
 
-## Шпаргалка
+## Шпаргалка команд
 
-### Первый запуск
+### Первый запуск (для новых разработчиков)
 
 ```bash
-make setup-https                          # Создать wildcard сертификат *.level80.test
-make domain DOMAIN=id.level80.test PORT=5173   # Создать конфиг для домена
-make up                                   # Запустить Caddy
+git clone git@github.com:level80me/proxy.git
+cd proxy
+make setup-https                                  # Всё настроит автоматически
+make domain DOMAIN=id.level80.test PORT=5173     # Добавить домен
+make up                                           # Запустить Caddy
+
+# Откройте https://id.level80.test ✅
 ```
 
-Откройте https://id.level80.test
-
-### Добавить новый поддомен level80.test
+### Добавить новый поддомен \*.level80.test
 
 ```bash
-# Одна команда делает всё!
 make domain DOMAIN=api.level80.test PORT=3000
-make restart  # Перезапустить Caddy
+make restart
+
+# Откройте https://api.level80.test ✅
 ```
 
-Откройте https://api.level80.test
-
-### Добавить домен вне level80.test
+### Добавить другой домен (не level80.test)
 
 ```bash
-# 1. Создать сертификат
-make cert DOMAIN=newproject.test
+make cert DOMAIN=myproject.test               # Создать сертификат
+make install-ca                               # Установить CA (если еще не установлен)
 
 # 2. Создать конфиг (укажите CERT_TYPE=individual)
 make config DOMAIN=newproject.test PORT=3000 CERT_TYPE=individual
