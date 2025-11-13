@@ -104,8 +104,11 @@ endif
 install-ca: ## Установить Root CA в систему (нужно выполнить один раз)
 	@echo "$(YELLOW)📋 Установка Root CA в систему...$(NC)"
 	@if [ ! -f certs/rootCA.pem ]; then \
-		echo "$(YELLOW)Извлечение rootCA из Docker...$(NC)"; \
-		docker compose run --rm mkcert sh -c "cat /root/.local/share/mkcert/rootCA.pem" > certs/rootCA.pem; \
+		echo "$(YELLOW)Извлечение rootCA из Docker (без запуска entrypoint)...$(NC)"; \
+		# Используем отдельный alpine контейнер и монтируем volume напрямую чтобы избежать вывода entrypoint-скриптов
+		docker run --rm -v mkcert_ca:/root/.local/share/mkcert alpine cat /root/.local/share/mkcert/rootCA.pem > certs/rootCA.pem || \
+		(echo "$(YELLOW)Не получилось извлечь rootCA из volume напрямую, пробую через docker compose run...$(NC)" && \
+		 docker compose run --rm --entrypoint sh mkcert -c "cat /root/.local/share/mkcert/rootCA.pem" > certs/rootCA.pem) ; \
 	fi
 	@echo "$(YELLOW)Установка сертификата в систему (требуется пароль)...$(NC)"
 	@sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain certs/rootCA.pem || true
