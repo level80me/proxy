@@ -65,17 +65,21 @@ clean-certs: ## Удалить SSL сертификаты
 # Утилиты (управление сертификатами)
 # ============================================
 
-setup-https: ## Настроить HTTPS для локальной разработки (id.level80.test)
-	@$(MAKE) cert DOMAIN=id.level80.test
+setup-https: ## Настроить HTTPS для локальной разработки (*.level80.test wildcard)
+	@$(MAKE) cert DOMAIN="*.level80.test"
 	@$(MAKE) install-ca
 	@echo ""
 	@echo "$(GREEN)✓ HTTPS настроен успешно!$(NC)"
 	@echo ""
+	@echo "$(YELLOW)📝 Wildcard сертификат покрывает все поддомены:$(NC)"
+	@echo "  ✅ id.level80.test"
+	@echo "  ✅ api.level80.test"
+	@echo "  ✅ admin.level80.test"
+	@echo "  ✅ любой-другой.level80.test"
+	@echo ""
 	@echo "$(BLUE)Теперь можете запустить Caddy:$(NC)"
 	@echo "  $(GREEN)make up$(NC)     # Запустить Caddy в Docker"
 	@echo "  $(GREEN)make logs$(NC)   # Посмотреть логи"
-	@echo ""
-	@echo "$(BLUE)Откройте: $(GREEN)https://id.level80.test$(NC)"
 
 cert: ## Создать сертификат через Docker (использование: make cert DOMAIN=example.test)
 ifndef DOMAIN
@@ -86,8 +90,15 @@ endif
 	@mkdir -p certs
 	@docker compose build mkcert
 	@docker compose run --rm -e DOMAIN=$(DOMAIN) mkcert
-	@echo "$(YELLOW)📝 Добавление домена в /etc/hosts...$(NC)"
-	@grep -q "$(DOMAIN)" /etc/hosts || echo "127.0.0.1 $(DOMAIN)" | sudo tee -a /etc/hosts
+	@if echo "$(DOMAIN)" | grep -q '^\*\.'; then \
+		echo "$(YELLOW)📝 Wildcard сертификат не требует записи в /etc/hosts$(NC)"; \
+		echo "$(BLUE)Добавьте конкретные домены по необходимости:$(NC)"; \
+		BASE_DOMAIN=$$(echo "$(DOMAIN)" | sed 's/^\*\.//'); \
+		echo "  echo '127.0.0.1 subdomain.'$$BASE_DOMAIN | sudo tee -a /etc/hosts"; \
+	else \
+		echo "$(YELLOW)📝 Добавление домена в /etc/hosts...$(NC)"; \
+		grep -q "$(DOMAIN)" /etc/hosts || echo "127.0.0.1 $(DOMAIN)" | sudo tee -a /etc/hosts; \
+	fi
 	@echo "$(GREEN)✅ Сертификат для $(DOMAIN) создан!$(NC)"
 
 install-ca: ## Установить Root CA в систему (нужно выполнить один раз)

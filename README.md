@@ -6,6 +6,7 @@
 
 - 🐳 Всё работает в Docker — не нужно устанавливать Caddy или mkcert на хост
 - 🔐 Генерация SSL сертификатов через Docker контейнер
+- 🌐 Wildcard сертификат для всех поддоменов `*.level80.test`
 - 🚀 Простое управление через Makefile
 - 🔒 Доверенные сертификаты без предупреждений браузера
 
@@ -22,24 +23,37 @@ docker compose version
 
 ### 1. Настройка HTTPS
 
-Для начала работы создайте SSL сертификат через Docker:
+Для начала работы создайте wildcard SSL сертификат через Docker:
 
 ```bash
-# Базовая настройка (создаст сертификат для id.level80.test и установит CA)
+# Базовая настройка (создаст wildcard сертификат для *.level80.test и установит CA)
 make setup-https
 
-# Или создайте сертификат для любого домена
+# Или создайте сертификат для конкретного домена
 make cert DOMAIN=mocourses.test
 make cert DOMAIN=mojournal.test
-make cert DOMAIN=id.sabionline.ru
+
+# Или wildcard для другого домена
+make cert DOMAIN="*.example.test"
 
 # После первого создания сертификата установите Root CA в систему (один раз)
 make install-ca
 ```
 
-**Важно:** Root CA нужно установить только один раз, чтобы браузер доверял всем сертификатам.
+**Важно:**
 
-### 2. Запуск прокси
+- Root CA нужно установить только один раз, чтобы браузер доверял всем сертификатам
+- Wildcard сертификат `*.level80.test` покрывает все поддомены: `id.level80.test`, `api.level80.test`, `admin.level80.test` и т.д.
+
+### 2. Добавьте домены в /etc/hosts
+
+```bash
+# Добавьте нужные поддомены
+echo "127.0.0.1 id.level80.test" | sudo tee -a /etc/hosts
+echo "127.0.0.1 api.level80.test" | sudo tee -a /etc/hosts
+```
+
+### 3. Запуск прокси
 
 ```bash
 make up     # Запустить Caddy в Docker
@@ -48,6 +62,8 @@ make down   # Остановить
 ```
 
 Caddy будет слушать порты 443 (HTTPS) и 80 (HTTP) и проксировать запросы на локальные сервисы.
+
+Откройте https://id.level80.test или любой другой поддомен!
 
 ## Управление сертификатами
 
@@ -112,12 +128,12 @@ make check-ports # Проверить какие порты заняты
 ├── README.md                     # Документация
 ├── scripts/
 │   └── generate-cert.sh          # Скрипт генерации сертификатов (в контейнере)
-└── certs/                        # SSL сертификаты (монтируются в контейнер)
-    ├── .gitignore                # Игнорирует *.pem и *.key
-    ├── .gitkeep                  # Сохраняет папку в git
-    ├── rootCA.pem                # Root CA (извлекается из Docker, не в git)
-    ├── id.level80.test.pem       # Сертификат (генерируется в Docker, не в git)
-    └── id.level80.test-key.pem   # Ключ (генерируется в Docker, не в git)
+└── certs/                            # SSL сертификаты (монтируются в контейнер)
+    ├── .gitignore                    # Игнорирует *.pem и *.key
+    ├── .gitkeep                      # Сохраняет папку в git
+    ├── rootCA.pem                    # Root CA (извлекается из Docker, не в git)
+    ├── _wildcard.level80.test.pem    # Wildcard сертификат (не в git)
+    └── _wildcard.level80.test-key.pem # Wildcard ключ (не в git)
 ```
 
 ## Примеры использования
@@ -140,14 +156,26 @@ make restart   # Если уже запущен
 curl -I https://myapp.test
 ```
 
-### Настройка для нескольких доменов
+### Настройка для нескольких поддоменов level80.test
 
 ```bash
-# Создаем сертификаты для разных проектов
-make cert DOMAIN=id.level80.test
+# Wildcard сертификат уже покрывает все поддомены!
+# Просто добавьте их в /etc/hosts
+
+echo "127.0.0.1 id.level80.test" | sudo tee -a /etc/hosts
+echo "127.0.0.1 api.level80.test" | sudo tee -a /etc/hosts
+echo "127.0.0.1 admin.level80.test" | sudo tee -a /etc/hosts
+
+# Для разных портов отредактируйте Caddyfile (см. примеры в файле)
+```
+
+### Настройка для доменов вне level80.test
+
+```bash
+# Создаем сертификаты для других доменов
 make cert DOMAIN=mocourses.test
 make cert DOMAIN=mojournal.test
-make cert DOMAIN=id.sabionline.ru
+make cert DOMAIN="*.sabionline.ru"
 
 # Просмотр созданных сертификатов
 make list-certs
@@ -291,14 +319,28 @@ cat /etc/hosts | grep test
 ### Первый запуск
 
 ```bash
-make setup-https    # Создать сертификат и настроить HTTPS
+make setup-https    # Создать wildcard сертификат *.level80.test и настроить HTTPS
 make up             # Запустить Caddy в Docker
 make logs           # Проверить что всё работает
+
+# Добавить нужные поддомены в /etc/hosts
+echo "127.0.0.1 id.level80.test" | sudo tee -a /etc/hosts
+echo "127.0.0.1 api.level80.test" | sudo tee -a /etc/hosts
 ```
 
-Откройте https://id.level80.test
+Откройте https://id.level80.test или https://api.level80.test
 
-### Добавить новый домен
+### Добавить новый поддомен level80.test
+
+```bash
+# 1. Добавить в /etc/hosts
+echo "127.0.0.1 admin.level80.test" | sudo tee -a /etc/hosts
+
+# 2. Wildcard сертификат уже покрывает все поддомены!
+# Просто используйте https://admin.level80.test
+```
+
+### Добавить домен вне level80.test
 
 ```bash
 # 1. Создать сертификат (через Docker)
