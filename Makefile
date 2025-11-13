@@ -90,6 +90,12 @@ endif
 	@mkdir -p certs
 	@docker compose build mkcert
 	@docker compose run --rm -e DOMAIN=$(DOMAIN) mkcert
+	@# Извлекаем rootCA.pem сразу после создания сертификата, пока volume точно заполнен
+	@if [ ! -f certs/rootCA.pem ]; then \
+		echo "$(YELLOW)📝 Извлечение rootCA.pem из Docker volume...$(NC)"; \
+		docker run --rm -v mkcert_ca:/root/.local/share/mkcert alpine cat /root/.local/share/mkcert/rootCA.pem > certs/rootCA.pem 2>/dev/null || \
+		docker compose run --rm --entrypoint sh mkcert -c "cat /root/.local/share/mkcert/rootCA.pem" > certs/rootCA.pem 2>/dev/null || true; \
+	fi
 	@if echo "$(DOMAIN)" | grep -q '^\*\.'; then \
 		echo "$(YELLOW)📝 Wildcard сертификат не требует записи в /etc/hosts$(NC)"; \
 		echo "$(BLUE)Добавьте конкретные домены по необходимости:$(NC)"; \
@@ -104,14 +110,20 @@ endif
 install-ca: ## Установить Root CA в систему (нужно выполнить один раз)
 	@echo "$(YELLOW)📋 Установка Root CA в систему...$(NC)"
 	@if [ ! -f certs/rootCA.pem ]; then \
-		echo "$(YELLOW)Извлечение rootCA из Docker (без запуска entrypoint)...$(NC)"; \
-		# Используем отдельный alpine контейнер и монтируем volume напрямую чтобы избежать вывода entrypoint-скриптов
-		docker run --rm -v mkcert_ca:/root/.local/share/mkcert alpine cat /root/.local/share/mkcert/rootCA.pem > certs/rootCA.pem || \
-		(echo "$(YELLOW)Не получилось извлечь rootCA из volume напрямую, пробую через docker compose run...$(NC)" && \
-		 docker compose run --rm --entrypoint sh mkcert -c "cat /root/.local/share/mkcert/rootCA.pem" > certs/rootCA.pem) ; \
+		echo "$(YELLOW)❌ Файл certs/rootCA.pem не найден!$(NC)"; \
+		echo "$(BLUE)Сначала создайте сертификат:$(NC)"; \
+		echo "  $(GREEN)make setup-https$(NC) или $(GREEN)make cert DOMAIN=...$(NC)"; \
+		exit 1; \
+	fi
+	@if ! openssl x509 -in certs/rootCA.pem -noout 2>/dev/null; then \
+		echo "$(YELLOW)❌ Файл certs/rootCA.pem поврежден или невалидный!$(NC)"; \
+		echo "$(BLUE)Попробуйте пересоздать:$(NC)"; \
+		echo "  rm certs/rootCA.pem"; \
+		echo "  $(GREEN)make cert DOMAIN=\"*.level80.test\"$(NC)"; \
+		exit 1; \
 	fi
 	@echo "$(YELLOW)Установка сертификата в систему (требуется пароль)...$(NC)"
-	@sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain certs/rootCA.pem || true
+	@sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain certs/rootCA.pem
 	@echo "$(GREEN)✅ Root CA установлен$(NC)"
 	@echo "$(YELLOW)⚠️  Возможно потребуется перезапустить браузер$(NC)"
 
