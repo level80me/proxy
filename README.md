@@ -109,12 +109,16 @@ make restart   # Перезапустить Caddy для применения и
 make config DOMAIN=api.level80.test PORT=3000
 ```
 
-### Ручное редактирование
+### Ручное редактирование конфигов
 
-Все конфиги находятся в `Caddyfile.d/*.caddy`. Можно редактировать их вручную:
+Все конфиги доменов находятся в `Caddyfile.d/*.caddy`. Можно редактировать их вручную для тонкой настройки:
 
 ```bash
-# Пример: Caddyfile.d/myapp.level80.test.caddy
+# Отредактировать конфиг домена
+nano Caddyfile.d/myapp.level80.test.caddy
+```
+
+```caddyfile
 myapp.level80.test {
     tls /certs/_wildcard.level80.test.pem /certs/_wildcard.level80.test-key.pem
 
@@ -124,6 +128,8 @@ myapp.level80.test {
     }
 }
 ```
+
+> **Важно:** Главный `Caddyfile` редактировать не нужно — он автоматически импортирует все `*.caddy` файлы из `Caddyfile.d/`
 
 После редактирования: `make restart`
 
@@ -185,12 +191,14 @@ make check-ports # Проверить какие порты заняты
 ```
 .
 ├── .gitignore                        # Игнорируемые файлы (Docker volumes)
-├── Caddyfile                         # Главный файл - импортирует модули
-├── Caddyfile.d/                      # Модульные конфиги (автогенерируются)
-│   ├── .gitignore                    # Игнорирует *.caddy
+├── Caddyfile                         # 🔹 Главный файл (не редактируем!)
+│                                     #    Автоматически импортирует: import Caddyfile.d/*.caddy
+├── Caddyfile.d/                      # 📁 Модульные конфиги доменов
+│   ├── .gitignore                    #    Игнорирует *.caddy файлы
 │   ├── .gitkeep
-│   ├── id.level80.test.caddy         # Конфиг для id.level80.test (не в git)
-│   └── *.caddy.example               # Примеры конфигов
+│   ├── id.level80.test.caddy         # ✏️ Конфиг для id.level80.test (редактируем при необходимости)
+│   ├── api.level80.test.caddy        # ✏️ Конфиг для api.level80.test
+│   └── *.caddy.example               #    Примеры конфигов
 ├── docker-compose.yml                # Docker Compose конфигурация
 ├── Dockerfile.mkcert                 # Docker образ для сертификатов
 ├── Dockerfile.config                 # Docker образ для генерации конфигов
@@ -206,6 +214,9 @@ make check-ports # Проверить какие порты заняты
     ├── _wildcard.level80.test.pem    # Wildcard сертификат (не в git)
     └── _wildcard.level80.test-key.pem # Wildcard ключ (не в git)
 ```
+
+> **Важно:** Главный `Caddyfile` редактировать не нужно! Он содержит только глобальные настройки и импорт.
+> Все конфиги доменов создаются в `Caddyfile.d/` через `make domain` или вручную.
 
 ## Примеры использования
 
@@ -282,33 +293,6 @@ api.level80.test {
 make restart
 ```
 
-### Ручное редактирование Caddyfile
-
-После создания сертификата добавьте конфигурацию в `Caddyfile`:
-
-```caddyfile
-mocourses.test {
-    # Используйте /certs/ (абсолютный путь в контейнере)
-    tls /certs/mocourses.test.pem /certs/mocourses.test-key.pem
-
-    # Для Docker используйте host.docker.internal
-    reverse_proxy host.docker.internal:3001 {
-        header_up Host {host}
-        header_up X-Real-IP {remote_host}
-        header_up X-Forwarded-For {remote_host}
-        header_up X-Forwarded-Proto {scheme}
-    }
-
-    # Для локального запуска используйте localhost:3001
-}
-
-http://mocourses.test {
-    redir https://{host}{uri} permanent
-}
-```
-
-После изменения `Caddyfile` перезапустите Caddy:
-
 ````bash
 make restart  # Для Docker
 # или Ctrl+C и снова make dev-proxy для локального запуска
@@ -358,7 +342,7 @@ make down
 
 ### Локальные сервисы не доступны из Docker
 
-Убедитесь, что в `Caddyfile` используется `host.docker.internal` вместо `localhost`:
+Убедитесь, что в конфигах доменов (`Caddyfile.d/*.caddy`) используется `host.docker.internal` вместо `localhost`:
 
 ```caddyfile
 # ✅ Правильно для Docker
@@ -367,6 +351,8 @@ reverse_proxy host.docker.internal:5173
 # ❌ Не работает в Docker
 reverse_proxy localhost:5173
 ```
+
+> Команда `make domain` автоматически использует правильный адрес `host.docker.internal`
 
 ### Сертификат не доверенный
 
