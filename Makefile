@@ -1,4 +1,4 @@
-.PHONY: help up down restart logs status check-ports clean-certs setup-https cert install-ca domain config list-certs
+.PHONY: help up down restart logs status check-ports clean-certs setup-https cert cert-wildcard install-ca domain config list-certs
 
 # Цвета для вывода
 BLUE := \033[0;34m
@@ -90,11 +90,17 @@ endif
 	@mkdir -p certs
 	@docker compose build mkcert
 	@docker compose run --rm -e DOMAIN=$(DOMAIN) mkcert
-	@# Извлекаем rootCA.pem сразу после создания сертификата, пока volume точно заполнен
-	@if [ ! -f certs/rootCA.pem ]; then \
-		echo "$(YELLOW)📝 Извлечение rootCA.pem из Docker volume...$(NC)"; \
-		docker run --rm -v mkcert_ca:/root/.local/share/mkcert alpine cat /root/.local/share/mkcert/rootCA.pem > certs/rootCA.pem 2>/dev/null || \
-		docker compose run --rm --entrypoint sh mkcert -c "cat /root/.local/share/mkcert/rootCA.pem" > certs/rootCA.pem 2>/dev/null || true; \
+	@# Извлекаем актуальный rootCA.pem из Docker volume и обновляем, если изменился
+	@echo "$(YELLOW)📝 Проверка rootCA.pem...$(NC)"
+	@docker run --rm -v mkcert_ca:/root/.local/share/mkcert alpine cat /root/.local/share/mkcert/rootCA.pem > certs/rootCA.tmp 2>/dev/null || \
+		docker compose run --rm --entrypoint sh mkcert -c "cat /root/.local/share/mkcert/rootCA.pem" > certs/rootCA.tmp 2>/dev/null || true
+	@if [ -f certs/rootCA.tmp ] && [ -s certs/rootCA.tmp ]; then \
+		if ! diff -q certs/rootCA.pem certs/rootCA.tmp >/dev/null 2>&1; then \
+			mv certs/rootCA.tmp certs/rootCA.pem; \
+			echo "$(YELLOW)⚠️  Root CA изменился! Выполните: make install-ca$(NC)"; \
+		else \
+			rm -f certs/rootCA.tmp; \
+		fi; \
 	fi
 	@if echo "$(DOMAIN)" | grep -q '^\*\.'; then \
 		echo "$(YELLOW)📝 Wildcard сертификат не требует записи в /etc/hosts$(NC)"; \
@@ -106,6 +112,13 @@ endif
 		grep -q "$(DOMAIN)" /etc/hosts || echo "127.0.0.1 $(DOMAIN)" | sudo tee -a /etc/hosts; \
 	fi
 	@echo "$(GREEN)✅ Сертификат для $(DOMAIN) создан!$(NC)"
+
+cert-wildcard: ## Создать wildcard сертификат (использование: make cert-wildcard DOMAIN=mojournal.test)
+ifndef DOMAIN
+	@echo "$(YELLOW)❌ Укажите домен: make cert-wildcard DOMAIN=mojournal.test$(NC)"
+	@exit 1
+endif
+	@$(MAKE) cert DOMAIN="*.$(DOMAIN)"
 
 install-ca: ## Установить Root CA в систему (нужно выполнить один раз)
 	@echo "$(YELLOW)📋 Установка Root CA в систему...$(NC)"
