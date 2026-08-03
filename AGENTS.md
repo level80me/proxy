@@ -2,6 +2,6 @@
 
 ## Cross-project context
 
-Перед изменением proxy прочитай только `../bmad-docs/project-context.md`, затем `proxy.md`. `environment-and-domains.md` нужен для hosts/ports, troubleshooting — только при диагностике Studio.
+Before changing the proxy, read only `../bmad-docs/project-context.md`, then open `proxy.md`. Use `environment-and-domains.md` for hosts/ports and troubleshooting only when diagnosing Studio.
 
-`proxy` отвечает за локальный HTTPS, certificates и domain routing. При изменении hosts, ports, certificate modes или Root CA обнови docs и запусти из `../bmad-docs` `make docs-report` и `make docs-check`.
+`proxy` owns local HTTPS, certificates, and domain routing. When changing hosts, ports, certificate modes, or the Root CA, update the docs and run `make docs-report` and `make docs-check` from `../bmad-docs`.
